@@ -1,0 +1,15 @@
+{
+  "name": "cleartube",
+  "version": "1.0.0",
+  "description": "Free, modular YouTube ad skipper for Safari (iPhone) and desktop browsers",
+  "type": "module",
+  "private": true,
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "test": "node scripts/build.mjs && node scripts/test.mjs"
+  },
+  "license": "MIT",
+  "devDependencies": {
+    "jsdom": "^31.2.0"
+  }
+}
