@@ -14,7 +14,7 @@ Free, modular YouTube ad skipper. Runs as a userscript in Safari on iPhone (via 
  dist/cleartube.user.js     one file you install
             │
             ▼   push to main → GitHub Actions
- https://mynamejeff625-png.github.io/cleartube/   phones auto-update from here
+ https://mynamejeff625-png.github.io/ClearTube/   phones auto-update from here
 ```
 
 ## Modules
@@ -60,7 +60,7 @@ npm test         # builds, then tests every module on a fake YouTube page
 
 1. Create an empty repo named `cleartube` on GitHub and push this folder to it.
 2. Repo **Settings → Pages → Source: GitHub Actions**.
-3. Wait for the green check under **Actions**. Your install page is at https://mynamejeff625-png.github.io/cleartube/.
+3. Wait for the green check under **Actions**. Your install page is at https://mynamejeff625-png.github.io/ClearTube/.
 
 ## When an ad gets through
 
