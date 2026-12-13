@@ -78,6 +78,11 @@ const Ads = {
     return (p && p.querySelector('video')) || document.querySelector('video');
   },
 
+  // Skip button even if YouTube hasn't shown it yet (for early taps)
+  skipButtonAny() {
+    return document.querySelector(this.SKIP_BUTTONS.join(', '));
+  },
+
   skipButton() {
     for (const el of document.querySelectorAll(this.SKIP_BUTTONS.join(', '))) {
       if (this.isVisible(el)) return el;
