@@ -1,6 +1,6 @@
 {
   "name": "cleartube",
-  "version": "1.2.0",
+  "version": "1.3.0",
   "description": "Free, modular YouTube ad skipper for Safari (iPhone) and desktop browsers",
   "type": "module",
   "private": true,

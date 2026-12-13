@@ -39,7 +39,7 @@ ClearTube.register({
         state.crashed.length ? `CRASHED: ${state.crashed.join(' | ')}` : 'crashed: none',
         `ad now: ${hit ? hit.reason + (hit.strong ? ' (strong)' : ' (weak)') : 'no'}`,
         `ads seen: ${state.adsSeen}, skipped: ${state.adsSkipped}`,
-        `what ended ads (saved): ${state.scores ? `tap ${state.scores.tap} · jump ${state.scores.jump} · speed ${state.scores.speed}` : 'n/a'}`,
+        `this phone's profile (wins/tries): ${state.profile ? ['tap', 'jump', 'speed'].map((k) => `${k} ${state.profile[k].wins}/${state.profile[k].tries}`).join(' · ') + ` · ads ${state.profile.ads}` : 'n/a'}`,
         `last ads:\n  ${(state.adLog || ['none yet']).join('\n  ')}`,
         `player classes: ${player ? '.' + String(player.className).trim().split(/\s+/).join(' .') : 'NOT FOUND'}`,
         `videos: ${videos.length}` + [...videos].map((v, i) =>
