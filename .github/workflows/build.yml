@@ -7,6 +7,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# Only one publish at a time; a newer push waits instead of failing
+concurrency:
+  group: pages
+  cancel-in-progress: false
+
 permissions:
   contents: read
   pages: write

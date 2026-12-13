@@ -1,4 +1,4 @@
-// TEST: loads the built script into a fake YouTube page and checks
+// TEST: loads the built script into fake YouTube pages and checks
 // that each module does its job. Run with:  npm test
 import { readFileSync } from 'node:fs';
 import { JSDOM } from 'jsdom';
@@ -8,45 +8,74 @@ let failed = 0;
 const check = (ok, msg) => { console.log(`${ok ? 'PASS' : 'FAIL'}  ${msg}`); if (!ok) failed++; };
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
 
-const dom = new JSDOM(`<!doctype html><html><head></head><body>
-  <ytm-promoted-video-renderer id="feedAd">ad</ytm-promoted-video-renderer>
-  <div id="player" class="html5-video-player ad-showing">
-    <video id="v"></video>
-    <button class="ytp-ad-skip-button" id="skip">Skip</button>
-  </div>
-</body></html>`, { runScripts: 'outside-only', url: 'https://m.youtube.com/watch?v=x' });
+function fakePage(html, url) {
+  const dom = new JSDOM(`<!doctype html><html><head></head><body>${html}</body></html>`,
+    { runScripts: 'outside-only', url });
+  const { window } = dom;
+  const video = window.document.querySelector('video');
+  Object.defineProperty(video, 'duration', { value: 13 });
+  let t = 0;
+  Object.defineProperty(video, 'currentTime', { get: () => t, set: (v) => { t = v; } });
+  let rate = 1;
+  Object.defineProperty(video, 'playbackRate', { get: () => rate, set: (v) => { rate = v; } });
+  window.eval(script);
+  return { window, doc: window.document, video, time: () => t };
+}
 
-const { window } = dom;
-const video = window.document.getElementById('v');
-Object.defineProperty(video, 'duration', { value: 30 });
-let t = 0;
-Object.defineProperty(video, 'currentTime', { get: () => t, set: (v) => { t = v; } });
-let skipClicks = 0;
-window.document.getElementById('skip').addEventListener('click', () => skipClicks++);
+// ── Scenario 1: desktop-style player with .ad-showing ─────────────
+console.log('\nDesktop-style page');
+{
+  const { window, doc, video, time } = fakePage(`
+    <ytd-ad-slot-renderer id="feedAd">ad</ytd-ad-slot-renderer>
+    <div id="player" class="html5-video-player ad-showing">
+      <video></video>
+      <button class="ytp-ad-skip-button" id="skip">Skip</button>
+    </div>`, 'https://www.youtube.com/watch?v=x');
+  let clicks = 0;
+  doc.getElementById('skip').addEventListener('click', () => clicks++);
 
-window.eval(script);
+  check(window.getComputedStyle(doc.getElementById('feedAd')).display === 'none', 'hides feed ad box');
+  await wait(400);
+  check(video.muted === true, 'mutes the ad');
+  check(time() === 13, 'jumps to the end of the ad');
+  check(clicks > 0, 'presses Skip');
 
-// 1. ad boxes hidden
-const feedAd = window.document.getElementById('feedAd');
-check(window.getComputedStyle(feedAd).display === 'none', 'hide-ad-boxes hides feed ads');
+  doc.getElementById('player').classList.remove('ad-showing');
+  doc.getElementById('skip').remove();
+  await wait(400);
+  check(video.muted === false, 'unmutes after the ad');
+  check(video.playbackRate === 1, 'speed back to normal after the ad');
 
-// 2. video ad skipped
-await wait(400);
-check(video.muted === true, 'skip-video-ads mutes the ad');
-check(t === 30, 'skip-video-ads jumps to the end of the ad');
-check(skipClicks > 0, 'skip-video-ads presses Skip');
+  video.muted = true;
+  await wait(400);
+  check(video.muted === true, 'leaves your own mute alone');
+  window.close();
+}
 
-// 3. ad ends → sound comes back
-window.document.getElementById('player').classList.remove('ad-showing');
-await wait(400);
-check(video.muted === false, 'restore-audio unmutes after the ad');
+// ── Scenario 2: phone site — no .ad-showing, only an ad overlay ───
+console.log('\nPhone-style page (m.youtube.com)');
+{
+  const { window, doc, video, time } = fakePage(`
+    <div id="player" class="html5-video-player">
+      <video></video>
+      <div class="ytp-ad-player-overlay-layout">Sponsored · 1 of 2 · 0:13</div>
+    </div>
+    <ytm-companion-slot id="companion">Harry Potter · Sponsored · Learn more</ytm-companion-slot>`,
+    'https://m.youtube.com/watch?v=x');
 
-// 4. your own mute is left alone
-video.muted = true;
-await wait(400);
-check(video.muted === true, 'restore-audio leaves a user mute alone');
+  check(window.getComputedStyle(doc.getElementById('companion')).display === 'none', 'hides "Sponsored · Learn more" box');
+  await wait(400);
+  check(time() === 13, 'detects overlay-only ad and jumps to the end');
+  check(video.playbackRate === 16, 'also fast-forwards at 16x as backup');
 
-window.close();
+  const badge = doc.getElementById('ct-badge');
+  check(!!badge && badge.textContent.includes('CT'), 'shows the 🟢 status badge');
+  badge.click();
+  const panelText = doc.getElementById('ct-panel').textContent;
+  check(panelText.includes('ad detected: overlay'), 'report explains what it detected');
+  window.close();
+}
+
 if (failed) { console.log(`\n${failed} test(s) failed`); process.exit(1); }
 console.log('\nAll tests passed');
 process.exit(0);

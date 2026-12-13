@@ -11,5 +11,6 @@ const CONFIG = {
     'hide-ad-boxes': true,
     'skip-video-ads': true,
     'restore-audio': true,
+    'status-badge': true,   // the 🟢 pill; set false to hide it
   },
 };

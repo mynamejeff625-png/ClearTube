@@ -35,7 +35,9 @@ const moduleFiles = readdirSync(join(root, 'src', 'modules'))
   .sort();
 
 const parts = [
+  ['version', `const VERSION = '${pkg.version}';`],
   ['config.js', src('config.js')],
+  ['core/ads.js', src('core/ads.js')],
   ['core/app.js', src('core/app.js')],
   ...moduleFiles.map((f) => [`modules/${f}`, src(`modules/${f}`)]),
   ['main.js', src('main.js')],
