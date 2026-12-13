@@ -26,6 +26,7 @@ const header = `// ==UserScript==
 // @description  ${pkg.description}
 // @match        *://*.youtube.com/*
 // @run-at       document-start
+// @inject-into  content
 // @grant        none
 ${updateLines}// ==/UserScript==
 `;

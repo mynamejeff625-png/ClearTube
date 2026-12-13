@@ -22,6 +22,10 @@ function fakePage(html, url) {
   return { window, doc: window.document, video, time: () => t };
 }
 
+// ── Header: must run in the extension's own world, or YouTube's
+//    security policy silently blocks it on iPhone Safari
+check(/@inject-into\s+content/.test(script), 'header has @inject-into content');
+
 // ── Scenario 1: desktop-style player with .ad-showing ─────────────
 console.log('\nDesktop-style page');
 {
