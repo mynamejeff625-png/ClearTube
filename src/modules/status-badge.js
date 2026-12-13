@@ -39,6 +39,8 @@ ClearTube.register({
         state.crashed.length ? `CRASHED: ${state.crashed.join(' | ')}` : 'crashed: none',
         `ad now: ${hit ? hit.reason + (hit.strong ? ' (strong)' : ' (weak)') : 'no'}`,
         `ads seen: ${state.adsSeen}, skipped: ${state.adsSkipped}`,
+        `what ended ads (saved): ${state.scores ? `tap ${state.scores.tap} · jump ${state.scores.jump} · speed ${state.scores.speed}` : 'n/a'}`,
+        `last ads:\n  ${(state.adLog || ['none yet']).join('\n  ')}`,
         `player classes: ${player ? '.' + String(player.className).trim().split(/\s+/).join(' .') : 'NOT FOUND'}`,
         `videos: ${videos.length}` + [...videos].map((v, i) =>
           `\n  #${i} ${v.duration ? v.duration.toFixed(1) + 's' : '?s'} at ${v.currentTime.toFixed(1)} muted=${v.muted} rate=${v.playbackRate}`).join(''),
