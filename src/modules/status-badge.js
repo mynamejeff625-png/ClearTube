@@ -24,7 +24,8 @@ ClearTube.register({
     let badge, panel, text;
 
     function buildReport() {
-      const player = document.querySelector('.html5-video-player, #movie_player, #player');
+      const player = Ads.player();
+      const hit = Ads.detect();
       const videos = document.querySelectorAll('video');
       const adNodes = [...document.querySelectorAll('[class*="ad-"], [class*="-ad"], [class*="sponsor"], [class*="Ad"]')]
         .map((el) => el.tagName.toLowerCase() + '.' + String(el.className).trim().split(/\s+/).slice(0, 3).join('.'))
@@ -36,9 +37,9 @@ ClearTube.register({
         `browser: ${navigator.userAgent}`,
         `modules: ${state.loaded.join(', ')}`,
         state.crashed.length ? `CRASHED: ${state.crashed.join(' | ')}` : 'crashed: none',
-        `ad now: ${Ads.detect() || 'no'}`,
+        `ad now: ${hit ? hit.reason + (hit.strong ? ' (strong)' : ' (weak)') : 'no'}`,
         `ads seen: ${state.adsSeen}, skipped: ${state.adsSkipped}`,
-        `player: ${player ? player.tagName.toLowerCase() + ' .' + String(player.className).split(/\s+/).join(' .') : 'NOT FOUND'}`,
+        `player classes: ${player ? '.' + String(player.className).trim().split(/\s+/).join(' .') : 'NOT FOUND'}`,
         `videos: ${videos.length}` + [...videos].map((v, i) =>
           `\n  #${i} ${v.duration ? v.duration.toFixed(1) + 's' : '?s'} at ${v.currentTime.toFixed(1)} muted=${v.muted} rate=${v.playbackRate}`).join(''),
         `ad-ish elements:\n  ${adNodes.join('\n  ') || 'none'}`,
