@@ -60,13 +60,34 @@ def strip(text):
 _TEXT_TYPES = ("application/json", "text/html", "text/javascript", "application/javascript")
 
 
+def is_youtube(host):
+    host = (host or "").lower().rstrip(".")
+    return host == "youtube.com" or host.endswith(".youtube.com")
+
+
 class StripYouTubeAds:
     def __init__(self):
         self.total = 0
 
+    # Connect to YouTube BY NAME, not to whatever address the phone picked.
+    # (v1 bug: the phone sometimes picks a Google address that doesn't serve
+    #  YouTube's certificate → "502 Bad Gateway: hostname mismatch".)
+    def tls_clienthello(self, data):
+        sni = data.client_hello.sni
+        if not is_youtube(sni):
+            return
+        server = data.context.server
+        port = server.address[1] if server.address else 443
+        server.address = (sni, port)
+        server.sni = sni
+
+    def tls_failed_server(self, data):
+        s = data.context.server
+        logging.warning("YouTube connection failed: %s (site %s via %s)" % (s.error, s.sni, s.address))
+
     def response(self, flow):
         host = flow.request.pretty_host
-        if not (host == "youtube.com" or host.endswith(".youtube.com")):
+        if not is_youtube(host):
             return
         ctype = flow.response.headers.get("content-type", "")
         if not ctype.startswith(_TEXT_TYPES):

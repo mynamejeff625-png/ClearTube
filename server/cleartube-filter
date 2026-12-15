@@ -45,10 +45,8 @@ case "${1:-status}" in
     timeout 600 python3 "$APP/certserver.py" "$WG_IP" "$PORT_C" || true
     ;;
   update)
-    for f in strip_ads.py firewall.sh certserver.py; do curl -fsSL "$REPO_RAW/$f" -o "$APP/$f.new" && mv "$APP/$f.new" "$APP/$f"; done
-    chmod 755 "$APP/firewall.sh"
-    curl -fsSL "$REPO_RAW/cleartube-filter" -o /usr/local/bin/cleartube-filter.new && mv /usr/local/bin/cleartube-filter.new /usr/local/bin/cleartube-filter && chmod 755 /usr/local/bin/cleartube-filter
-    systemctl restart cleartube-filter && sleep 3 && "$0" status
+    # re-runs the installer: newest filter + service settings, keeps your certificate
+    curl -fsSL "$REPO_RAW/install.sh" | bash
     ;;
   uninstall)
     read -r -p "Remove the ClearTube filter from this server? Type YES: " A </dev/tty

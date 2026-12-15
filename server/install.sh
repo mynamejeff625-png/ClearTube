@@ -165,6 +165,7 @@ User=$SVC_USER
 Group=$SVC_USER
 ExecStart=$APP/venv/bin/mitmdump --mode transparent --listen-host $WG_IP --listen-port $PORT \\
   --set confdir=$DATA --allow-hosts '(^|[.])youtube[.]com:[0-9]+\$\$' \\
+  --set upstream_cert=false --set connection_strategy=lazy \\
   --set termlog_verbosity=warn --set flow_detail=0 -s $APP/strip_ads.py
 # firewall rules exist only while the filter runs → if it ever stops, traffic goes direct
 ExecStartPost=+$APP/firewall.sh add
