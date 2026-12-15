@@ -1,10 +1,14 @@
 #!/usr/bin/env bash
 # ClearTube server filter — control command
-#   sudo cleartube-filter status     is it working? (ads removed, addresses, certificate)
-#   sudo cleartube-filter on|off     start / stop the filter (off = traffic goes direct)
-#   sudo cleartube-filter cert       open the certificate page for your iPhone (10 min)
-#   sudo cleartube-filter logs       last 40 filter messages
-#   sudo cleartube-filter update     get the newest filter from GitHub
+#   sudo cleartube-filter doctor     check EVERYTHING; prints the fix for anything wrong
+#   sudo cleartube-filter status     same as doctor
+#   sudo cleartube-filter bypass     send YouTube direct now (ads back, nothing can break)
+#   sudo cleartube-filter resume     filter again (also clears automatic bypass)
+#   sudo cleartube-filter off | on   stop / start the filter completely
+#   sudo cleartube-filter logs       recent filter + guard messages
+#   sudo cleartube-filter cert       how to get the certificate onto a device
+#   sudo cleartube-filter update     newest version from GitHub (keeps your certificate)
+#   sudo cleartube-filter new-cert   replace the certificate (lost phone / suspected break-in)
 #   sudo cleartube-filter uninstall  remove everything ClearTube added to the server
 set -uo pipefail
 APP=/opt/cleartube-filter
@@ -14,56 +18,150 @@ AGH_YAML=/opt/AdGuardHome/AdGuardHome.yaml
 REPO_RAW="https://raw.githubusercontent.com/mynamejeff625-png/ClearTube/main/server"
 # shellcheck disable=SC1091
 . "$APP/env" 2>/dev/null || { echo "ClearTube filter is not installed."; exit 1; }
-[ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo cleartube-filter ${1:-status}"; exit 1; }
+CONTROL_PORT="${CONTROL_PORT:-8098}"
+[ "$(id -u)" = 0 ] || { echo "Run with sudo: sudo cleartube-filter ${1:-doctor}"; exit 1; }
 
-g() { printf '  \033[32m✓\033[0m %s\n' "$*"; }
-r() { printf '  \033[31m✗\033[0m %s\n' "$*"; }
+PROBLEMS=0
+g()   { printf '  \033[32m✓\033[0m %s\n' "$*"; }
+bad() { printf '  \033[31m✗\033[0m %s\n' "$1"; printf '      \033[33m→ fix:\033[0m %s\n' "$2"; PROBLEMS=$((PROBLEMS+1)); }
+note(){ printf '  \033[33m!\033[0m %s\n' "$*"; }
+jget(){ python3 -c "import json,sys;d=json.load(open(sys.argv[1]));print(d.get(sys.argv[2],''))" "$1" "$2" 2>/dev/null; }
 
-case "${1:-status}" in
-  status)
-    echo "ClearTube server filter"
-    if systemctl is-active -q cleartube-filter; then g "filter running"; else r "filter STOPPED (sudo cleartube-filter on)"; fi
-    if "$APP/firewall.sh" check; then g "YouTube traffic is routed through the filter"; else r "firewall rules missing"; fi
+set_mode() { # bypass | on
+  python3 - "$1" <<'EOF'
+import json, os, sys, time, pwd
+p = "/var/lib/cleartube-filter/control.json"
+json.dump({"mode": sys.argv[1], "at": time.time()}, open(p + ".tmp", "w"))
+pw = pwd.getpwnam("ctfilter"); os.chown(p + ".tmp", pw.pw_uid, pw.pw_gid); os.replace(p + ".tmp", p)
+EOF
+  python3 "$APP/guard.py" | sed 's/^/  /'
+}
+
+doctor() {
+  NOW=$(date +%s)
+  echo "ClearTube doctor"
+  echo " Working?"
+  if systemctl is-active -q cleartube-filter; then g "filter running"
+  else bad "filter is NOT running (YouTube goes direct, ads are back)" "sudo cleartube-filter on   — if it stops again: sudo cleartube-filter logs"; fi
+
+  MODE=$(jget "$DATA/guard.json" mode); REASON=$(jget "$DATA/guard.json" reason)
+  CHECKED=$(jget "$DATA/guard.json" checked)
+  if [ -z "$CHECKED" ] || [ $(( NOW - ${CHECKED%.*} )) -gt 120 ]; then
+    bad "guard hasn't checked in the last 2 minutes" "sudo systemctl restart cleartube-guard.timer"
+  fi
+  case "$MODE" in
+    on) g "mode: filtering YouTube" ;;
+    bypass-manual) note "mode: BYPASSED by you — ads are back.  Undo: sudo cleartube-filter resume" ;;
+    bypass-auto) note "mode: AUTO-BYPASSED — $REASON. Cause: $(jget "$DATA/guard.json" last_trip_error)" ;;
+    bypass-gave-up) bad "mode: paused after repeated failures ($(jget "$DATA/guard.json" last_trip_error))" "sudo cleartube-filter update, then sudo cleartube-filter resume" ;;
+    *) note "mode: ${MODE:-unknown} ${REASON:+— $REASON}" ;;
+  esac
+
+  SKIPPED=$(python3 -c "import json;print(' '.join(json.load(open('$DATA/guard.json')).get('skipped_devices',[])))" 2>/dev/null)
+  if [ -n "$SKIPPED" ]; then
+    bad "device(s) $SKIPPED don't trust the certificate — their YouTube goes direct (ads)" "on that device open http://$WG_IP:$CONTROL_PORT → Download certificate → install + trust it → tap Resume"
+  fi
+
+  if [ "$MODE" = "on" ]; then
+    if "$APP/firewall.sh" check; then g "YouTube traffic is routed through the filter"
+    else bad "firewall rules missing while mode is 'on'" "sudo python3 $APP/guard.py   (or: sudo cleartube-filter on)"; fi
+  fi
+
+  if ! ipset list "$IPSET" >/dev/null 2>&1; then
+    bad "YouTube address list missing" "sudo systemctl restart cleartube-ipset AdGuardHome cleartube-filter"
+  else
     N=$(ipset list "$IPSET" 2>/dev/null | sed -n '/Members:/,$p' | grep -c '^[0-9]' || true)
-    if [ "${N:-0}" -gt 0 ]; then g "$N YouTube addresses known"; else r "no YouTube addresses yet (open YouTube on the phone with VPN on)"; fi
-    TODAY=$(journalctl -u cleartube-filter --since today --no-pager 2>/dev/null | grep -c 'stripped' || true)
-    g "ad schedules removed today: ${TODAY:-0}"
-    LAST=$(journalctl -u cleartube-filter --no-pager 2>/dev/null | grep 'stripped' | tail -1 | sed -E 's/.*stripped/stripped/')
-    [ -n "$LAST" ] && echo "    last: $LAST"
-    EXP=$(openssl x509 -in "$DATA/mitmproxy-ca-cert.pem" -noout -enddate 2>/dev/null | cut -d= -f2)
-    g "certificate valid until: $EXP (youtube.com only)"
-    ;;
-  on)   systemctl start cleartube-filter && sleep 3 && "$0" status ;;
-  off)  systemctl stop cleartube-filter && echo "Filter off. YouTube traffic now goes direct (ads come back)." ;;
-  logs) journalctl -u cleartube-filter -n 40 --no-pager ;;
+    if [ "${N:-0}" -gt 0 ]; then g "$N YouTube addresses known"
+    else note "no YouTube addresses yet — open YouTube on the phone (VPN on), or turn the VPN off/on"; fi
+  fi
+
+  if systemctl is-active -q AdGuardHome && grep -q "ipset_file: $ETC/ipset.conf" "$AGH_YAML" 2>/dev/null; then g "AdGuard collecting YouTube addresses"
+  else bad "AdGuard is down or not linked to ClearTube" "sudo systemctl restart AdGuardHome   — still bad: re-run the installer"; fi
+
+  CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 https://m.youtube.com/ || true)
+  case "$CODE" in 2*|3*) g "server can reach YouTube ($CODE)" ;;
+    *) bad "server can't reach YouTube (got ${CODE:-nothing})" "server internet/DNS problem — sudo reboot; if it persists check Oracle's console" ;; esac
+
+  OK=$(jget "$DATA/health.json" ok_2min); FAIL=$(jget "$DATA/health.json" fail_2min)
+  UPD=$(jget "$DATA/health.json" updated)
+  if [ -n "$UPD" ] && [ $(( NOW - ${UPD%.*} )) -lt 120 ]; then
+    if [ "${FAIL:-0}" -gt 0 ]; then note "last 2 min: ${OK:-0} OK, ${FAIL} failed — $(jget "$DATA/health.json" last_error)"
+    else g "last 2 min: ${OK:-0} YouTube requests OK"; fi
+  else g "no YouTube traffic in the last 2 min (normal when you're not watching)"; fi
+  STRIPPED=$(jget "$DATA/health.json" stripped_total)
+  g "ad lists removed since filter start: ${STRIPPED:-0}"
+
+  if systemctl is-active -q cleartube-control; then g "phone control page: http://$WG_IP:$CONTROL_PORT"
+  else bad "phone control page is down" "sudo systemctl restart cleartube-control"; fi
+
+  echo " Secure?"
+  PERM=$(stat -c '%a %U' "$DATA/mitmproxy-ca.pem" 2>/dev/null)
+  if [ "$PERM" = "600 ctfilter" ]; then g "certificate secret key: private to the filter (600 ctfilter)"
+  else bad "certificate secret key permissions are '$PERM'" "sudo chown ctfilter:ctfilter $DATA/mitmproxy-ca.pem && sudo chmod 600 $DATA/mitmproxy-ca.pem"; fi
+  DPERM=$(stat -c '%a %U' "$DATA" 2>/dev/null)
+  if [ "$DPERM" = "700 ctfilter" ]; then g "filter data folder locked (700)"
+  else bad "data folder permissions are '$DPERM'" "sudo chmod 700 $DATA && sudo chown ctfilter:ctfilter $DATA"; fi
+  END=$(openssl x509 -in "$DATA/mitmproxy-ca-cert.pem" -noout -enddate 2>/dev/null | cut -d= -f2)
+  DAYS=$(( ( $(date -d "$END" +%s 2>/dev/null || echo "$NOW") - NOW ) / 86400 ))
+  if [ "$DAYS" -gt 30 ]; then g "certificate valid for $DAYS more days"
+  else bad "certificate expires in $DAYS days" "sudo cleartube-filter new-cert, then install it on the phone"; fi
+  LISTEN=$(ss -ltnH 2>/dev/null | awk '{print $4}' | grep -E ":($PORT|$CONTROL_PORT)\$" | grep -v "^$WG_IP:" || true)
+  if [ -z "$LISTEN" ]; then g "filter + control page listen ONLY on the VPN ($WG_IP)"
+  else bad "something listens publicly: $LISTEN" "re-run the installer"; fi
+  if systemctl cat cleartube-filter 2>/dev/null | grep -q -e 'ssl-insecure' -e 'ssl_insecure'; then bad "YouTube's real certificate is NOT being checked" "re-run the installer"
+  else g "YouTube's real certificate is checked on every connection"; fi
+  if sshd -T 2>/dev/null | grep -qi '^passwordauthentication no'; then g "SSH: key-only login"
+  else bad "SSH accepts passwords" "sudo sed -i 's/^#\\?PasswordAuthentication.*/PasswordAuthentication no/' /etc/ssh/sshd_config && sudo systemctl restart ssh   (keep this window open and test 'ssh wavegrab' in a NEW window first)"; fi
+  if [ "$(apt-config dump APT::Periodic::Unattended-Upgrade 2>/dev/null | grep -o '"1"')" = '"1"' ]; then g "automatic security updates on"
+  else bad "automatic security updates off" "sudo dpkg-reconfigure -plow unattended-upgrades"; fi
+  g "$("$APP/venv/bin/mitmdump" --version 2>/dev/null | head -1)"
+
+  echo
+  if [ "$PROBLEMS" -eq 0 ]; then echo "  All good."
+  else echo "  $PROBLEMS problem(s). Do the → fix lines top to bottom. Stuck? Paste this whole output to Claude."; fi
+}
+
+case "${1:-doctor}" in
+  doctor|status) doctor ;;
+  bypass) set_mode bypass; echo "YouTube now goes direct (ads back). Undo: sudo cleartube-filter resume" ;;
+  resume) set_mode on; echo "Filtering YouTube again." ;;
+  on)   systemctl start cleartube-filter cleartube-control && sleep 4 && doctor ;;
+  off)  systemctl stop cleartube-filter && echo "Filter off. YouTube goes direct (ads back). Start again: sudo cleartube-filter on" ;;
+  logs) journalctl -u cleartube-filter -t cleartube-guard -n 50 --no-pager ;;
   cert)
-    PORT_C=8099
-    iptables -w -I INPUT -i "$WG_NIC" -p tcp -d "$WG_IP" --dport $PORT_C -m comment --comment cleartube-cert -j ACCEPT
-    trap 'iptables -w -D INPUT -i "$WG_NIC" -p tcp -d "$WG_IP" --dport '$PORT_C' -m comment --comment cleartube-cert -j ACCEPT 2>/dev/null; echo; echo "Certificate page closed."' EXIT
-    echo "On your iPhone (VPN ON) open:  http://$WG_IP:$PORT_C"
-    echo "Waiting up to 10 minutes. Press Ctrl+C when the phone has it."
-    timeout 600 python3 "$APP/certserver.py" "$WG_IP" "$PORT_C" || true
+    echo "On the device (VPN ON) open:  http://$WG_IP:$CONTROL_PORT  → Download certificate"
+    echo "Then: Settings → Profile Downloaded → Install → General → About → Certificate Trust Settings → ON"
     ;;
-  update)
-    # re-runs the installer: newest filter + service settings, keeps your certificate
-    curl -fsSL "$REPO_RAW/install.sh" | bash
+  update) curl -fsSL "$REPO_RAW/install.sh" | bash ;;
+  new-cert)
+    read -r -p "Replace the certificate? Every device must install the new one. Type YES: " A </dev/tty
+    [ "$A" = "YES" ] || { echo "Cancelled."; exit 0; }
+    systemctl stop cleartube-filter
+    "$APP/make-ca.sh" --rotate
+    systemctl start cleartube-filter
+    echo
+    echo "Now on EVERY device:"
+    echo "  1. Settings → General → VPN & Device Management → old ClearTube profile → Remove"
+    echo "  2. Open http://$WG_IP:$CONTROL_PORT → Download certificate → install + trust it"
+    echo "Until then YouTube shows a certificate warning on that device — tap Bypass on the control page if needed."
     ;;
   uninstall)
     read -r -p "Remove the ClearTube filter from this server? Type YES: " A </dev/tty
     [ "$A" = "YES" ] || { echo "Cancelled."; exit 0; }
-    systemctl disable --now cleartube-filter 2>/dev/null; "$APP/firewall.sh" del
+    systemctl disable --now cleartube-guard.timer cleartube-control.path cleartube-control cleartube-filter 2>/dev/null
+    "$APP/firewall.sh" del
     if grep -qE "ipset_file: $ETC/ipset.conf" "$AGH_YAML"; then
       systemctl stop AdGuardHome
       sed -i -E "s|^(\s*)ipset_file:.*$|\1ipset_file: \"\"|" "$AGH_YAML"
       systemctl start AdGuardHome
     fi
-    systemctl disable --now cleartube-ipset 2>/dev/null; ipset destroy "$IPSET" 2>/dev/null
-    rm -f /etc/systemd/system/cleartube-filter.service /etc/systemd/system/cleartube-ipset.service
+    systemctl disable --now cleartube-ipset 2>/dev/null; ipset destroy "$IPSET" 2>/dev/null; ipset destroy ytskip 2>/dev/null
+    rm -f /etc/systemd/system/cleartube-{filter,ipset,guard,control}.service /etc/systemd/system/cleartube-guard.timer /etc/systemd/system/cleartube-control.path
     systemctl daemon-reload
-    rm -rf "$APP" "$DATA" "$ETC"; userdel ctfilter 2>/dev/null
+    rm -rf "$APP" "$DATA" "$ETC" /run/cleartube; userdel ctfilter 2>/dev/null
     rm -f /usr/local/bin/cleartube-filter
     echo "Removed. Also delete the certificate on your iPhone:"
     echo "  Settings → General → VPN & Device Management → ClearTube YouTube Filter → Remove Profile"
     ;;
-  *) sed -n '2,8p' "$0" | sed 's/^# //' ;;
+  *) sed -n '2,13p' "$0" | sed 's/^# //' ;;
 esac

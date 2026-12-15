@@ -75,24 +75,53 @@ iPhone ─VPN─► server ─┬─ youtube.com pages/API ─► filter removes
                       └─ everything else        ─► straight out, never opened
 ```
 
-- Uses a **YouTube-only certificate** (X.509 name constraint `youtube.com`): it can't be used for any other site, even if copied.
-- Firewall rules exist only while the filter runs. If it stops, traffic goes direct.
-- Video streams (googlevideo.com) are never touched.
-
-**Install** (on the server, needs WireGuard + AdGuard Home already set up):
+**Install / update** (on the server; needs WireGuard + AdGuard Home):
 
 ```
 curl -fsSL https://raw.githubusercontent.com/mynamejeff625-png/ClearTube/main/server/install.sh | sudo bash
-sudo cleartube-filter cert      # then open http://10.66.66.1:8099 on the phone (VPN on)
 ```
 
-**Control:** `sudo cleartube-filter status | on | off | logs | update | uninstall`
+Then on the phone (VPN on) open **http://10.66.66.1:8098**: status, Bypass/Resume, fix guide, certificate download.
+
+### When it fails — it protects itself
+
+```
+filter fails ──► guard sees YouTube failing (checks every 30 s)
+             ──► YouTube sent DIRECT for 10 min (ads back, nothing broken)
+             ──► tries again; 3 failures in an hour → stays direct until you tap Resume
+
+device without the certificate ──► only THAT device goes direct, others keep filtering
+filter process stops/crashes   ──► its firewall rules are removed instantly → direct
+```
+
+| You see | Do this |
+|---|---|
+| YouTube won't load / 502 | Control page → **Bypass** (the guard usually does it within 30 s) |
+| "Not secure" warning | Trust the certificate (Settings → General → About → Certificate Trust Settings), then **Resume** |
+| Ads back | Control page badge 🟡/🔴 → **Resume**. 🟢 but ads → `sudo cleartube-filter update` |
+| Control page won't load | VPN on? Server down? → turn the VPN off (YouTube works normally) |
+| Every site broken | Not ClearTube → VPN/AdGuard problem → VPN off |
+| Lost phone / suspected hack | `sudo cleartube-filter new-cert`, remove the old profile everywhere |
+
+`sudo cleartube-filter doctor` checks everything (working + secure) and prints the exact fix for each problem.
+
+### Security
+
+- The filter only ever opens YouTube connections; everything else passes through untouched (tested).
+- YouTube's real certificate is verified on every connection.
+- The secret key is readable only by the `ctfilter` system user (no login); all services are systemd-sandboxed (exposure score 3.4 "OK").
+- Filter and control page listen only on the VPN address; control buttons need a per-session secret token and reject other websites and wrong hosts.
+- ⚠️ iPhone doesn't enforce the certificate's "youtube.com only" limit, so the real protection is keeping the server secure. `doctor` checks SSH is key-only and automatic security updates are on.
+
+**Commands:** `sudo cleartube-filter doctor | bypass | resume | on | off | logs | cert | update | new-cert | uninstall`
 
 | File | Job |
 |---|---|
-| `server/strip_ads.py` | mitmproxy addon: empties `adPlacements`, `adSlots`, `playerAds`, `adBreakHeartbeatParams` |
-| `server/install.sh` | one-command installer (safe to re-run) |
-| `server/firewall.sh` | send YouTube's addresses to the filter, block YouTube HTTP/3 |
-| `server/certserver.py` | one-time page that hands the public certificate to the phone |
-| `server/cleartube-filter` | control command |
-| `server/test_strip.py` | tests (`python3 server/test_strip.py`) |
+| `server/strip_ads.py` | mitmproxy addon: empties the ad schedule, records health, reports devices without the certificate |
+| `server/guard.py` | fail-safe: decides filter vs direct every 30 s, per-device skip |
+| `server/control.py` | phone control page |
+| `server/firewall.sh` | routing rules (removes any ClearTube rule from any version) |
+| `server/make-ca.sh` | creates / rotates the certificate |
+| `server/install.sh` | installer + updater |
+| `server/cleartube-filter` | control command with `doctor` |
+| `server/test_strip.py`, `server/test_server.py` | tests |
