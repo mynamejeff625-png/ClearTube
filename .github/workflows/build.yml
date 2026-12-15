@@ -27,6 +27,12 @@ jobs:
           node-version: 22
       - run: npm ci
       - run: npm test
+      - name: Test server filter
+        run: python3 server/test_strip.py
+      - name: Check server scripts
+        run: |
+          bash -n server/install.sh && bash -n server/firewall.sh && bash -n server/cleartube-filter
+          shellcheck -S warning server/install.sh server/firewall.sh server/cleartube-filter
       - name: Add install page
         run: cp docs/index.html dist/index.html
       - uses: actions/upload-pages-artifact@v3

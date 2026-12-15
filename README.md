@@ -65,3 +65,34 @@ npm test         # builds, then tests every module on a fake YouTube page
 ## When an ad gets through
 
 YouTube renames its page parts sometimes. Turn on `debug: true` in `config.js`, find the new name, and add it to `SELECTORS` in `hide-ad-boxes.js` or `SKIP_BUTTONS` in `skip-video-ads.js`.
+
+## Server filter (works in Home Screen web apps too)
+
+Safari extensions can't run in Home Screen web apps. The server filter removes YouTube's ad schedule on your WireGuard VPN server instead, so **every** browser and web app on the VPN gets ad-free YouTube.
+
+```
+iPhone ─VPN─► server ─┬─ youtube.com pages/API ─► filter removes ad schedule ─► YouTube
+                      └─ everything else        ─► straight out, never opened
+```
+
+- Uses a **YouTube-only certificate** (X.509 name constraint `youtube.com`): it can't be used for any other site, even if copied.
+- Firewall rules exist only while the filter runs. If it stops, traffic goes direct.
+- Video streams (googlevideo.com) are never touched.
+
+**Install** (on the server, needs WireGuard + AdGuard Home already set up):
+
+```
+curl -fsSL https://raw.githubusercontent.com/mynamejeff625-png/ClearTube/main/server/install.sh | sudo bash
+sudo cleartube-filter cert      # then open http://10.66.66.1:8099 on the phone (VPN on)
+```
+
+**Control:** `sudo cleartube-filter status | on | off | logs | update | uninstall`
+
+| File | Job |
+|---|---|
+| `server/strip_ads.py` | mitmproxy addon: empties `adPlacements`, `adSlots`, `playerAds`, `adBreakHeartbeatParams` |
+| `server/install.sh` | one-command installer (safe to re-run) |
+| `server/firewall.sh` | send YouTube's addresses to the filter, block YouTube HTTP/3 |
+| `server/certserver.py` | one-time page that hands the public certificate to the phone |
+| `server/cleartube-filter` | control command |
+| `server/test_strip.py` | tests (`python3 server/test_strip.py`) |
