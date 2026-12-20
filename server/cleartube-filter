@@ -78,6 +78,9 @@ doctor() {
   if systemctl is-active -q AdGuardHome && grep -q "ipset_file: $ETC/ipset.conf" "$AGH_YAML" 2>/dev/null; then g "AdGuard collecting YouTube addresses"
   else bad "AdGuard is down or not linked to ClearTube" "sudo systemctl restart AdGuardHome   — still bad: re-run the installer"; fi
 
+  if grep -qE '^\s*aaaa_disabled:\s*true' "$AGH_YAML" 2>/dev/null; then g "IPv6 answers off (YouTube can't go around the VPN on LTE)"
+  else bad "AdGuard gives out IPv6 addresses — on LTE YouTube can go AROUND the VPN (ads come back)" "re-run the installer (sudo cleartube-filter update)"; fi
+
   CODE=$(curl -s -o /dev/null -w '%{http_code}' --max-time 8 https://m.youtube.com/ || true)
   case "$CODE" in 2*|3*) g "server can reach YouTube ($CODE)" ;;
     *) bad "server can't reach YouTube (got ${CODE:-nothing})" "server internet/DNS problem — sudo reboot; if it persists check Oracle's console" ;; esac

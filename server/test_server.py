@@ -41,6 +41,8 @@ with tempfile.TemporaryDirectory() as d:
     check(data["fail_2min"] == 1 and data["ok_2min"] == 0, "forgets events older than 2 minutes")
     h.untrusting("10.66.66.3", now=t + 201)
     check(json.load(open(p))["untrusted_clients"] == {"10.66.66.3": t + 201}, "records a device that rejects the certificate")
+    h.record(True, now=t + 202, ip="10.66.66.2")
+    check(json.load(open(p))["ok_by_ip"] == {"10.66.66.2": t + 202}, "remembers which devices loaded YouTube through the filter")
     h2 = Health("/nonexistent-dir/health.json")
     h2.record(False, "x")
     check(True, "can't-write health file never crashes the filter")
@@ -95,8 +97,12 @@ want, mode, _ = guard.decide(N + 31, s3, ON, later, True)
 check(want and len(s3["trips"]) == 1, "failures already acted on never trigger a second bypass")
 
 st = {}
-hh = {"untrusted_clients": {"10.66.66.3": N - 10, "10.66.66.4": N - 90000}}
-check(guard.skipped_devices(N, st, hh) == ["10.66.66.3"], "device without the certificate → sent direct (only for 24 h)")
+hh = {"untrusted_clients": {"10.66.66.3": N - 10, "10.66.66.4": N - 3600}}
+check(guard.skipped_devices(N, st, hh) == ["10.66.66.3"], "device without the certificate → sent direct (for 30 min, then re-checked)")
+# THE DEC-19 BUG: the real YouTube app on the phone rejects the certificate (it pins Google's own),
+# which used to send the WHOLE phone direct for 24 h → ads in the web app too.
+hp = {"untrusted_clients": {"10.66.66.2": N - 5}, "ok_by_ip": {"10.66.66.2": N - 3 * 3600}}
+check(guard.skipped_devices(N, {}, hp) == [], "phone that HAS the certificate is never skipped because of another app on it")
 guard.decide(N + 5, st, {"mode": "on", "at": N + 1}, hh, True)
 check(guard.skipped_devices(N + 5, st, hh) == [], "Resume clears it (after you installed the certificate)")
 
@@ -138,6 +144,7 @@ with tempfile.TemporaryDirectory() as d:
     open(os.path.join(d, "mitmproxy-ca.pem"), "w").write("SECRET KEY")
     json.dump({"checked": time.time(), "mode": "on", "reason": "filtering YouTube", "skipped_devices": ["10.66.66.3"]},
               open(os.path.join(d, "guard.json"), "w"))
+    json.dump({"updated": time.time(), "ok_by_ip": {"127.0.0.1": time.time() - 30}}, open(os.path.join(d, "health.json"), "w"))
     sock = socket.socket(); sock.bind(("127.0.0.1", 0)); port = sock.getsockname()[1]; sock.close()
     proc = subprocess.Popen([sys.executable, os.path.join(HERE, "control.py"), "127.0.0.1", str(port)],
                             env=dict(os.environ, CT_DATA=d))
@@ -156,6 +163,7 @@ with tempfile.TemporaryDirectory() as d:
         check(st == 200 and "Filtering YouTube" in page, "shows the status")
         check("Something's wrong" in page, "includes the fix guide")
         check("10.66.66.3" in page and "trust" in page, "explains which device lacks the certificate")
+        check("This device (127.0.0.1) is filtered" in page, "tells you if THE DEVICE YOU'RE HOLDING is filtered")
         token = page.split('name=t value="')[1].split('"')[0]
         st, ct, body = req("GET", "/cleartube-ca.cer")
         check(st == 200 and ct == "application/x-x509-ca-cert" and b"PUBLICCERT" in body, "serves the PUBLIC certificate")

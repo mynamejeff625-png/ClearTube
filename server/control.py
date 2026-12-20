@@ -59,7 +59,7 @@ GUIDE = """
 <tr><th>What you see</th><th>Do this</th></tr>
 <tr><td>YouTube won't load, <b>502 Bad Gateway</b>, spinning</td><td>Tap <b>Bypass</b> above → reload YouTube. The guard usually does this by itself within 30 s.</td></tr>
 <tr><td><b>"Not secure"</b> / certificate warning on YouTube</td><td>Settings → General → About → Certificate Trust Settings → turn ON ClearTube. Missing? Re-download it below, then tap Resume. (Until then the guard sends this device direct within ~30 s.)</td></tr>
-<tr><td><b>Ads are back</b></td><td>Check the badge above. 🟡/🔴 → tap Resume. 🟢 but ads → YouTube changed something: on the PC run <code>sudo cleartube-filter update</code>.</td></tr>
+<tr><td><b>Ads are back</b></td><td>1. Top badge 🟡/🔴 → tap Resume. 2. "This device" not ✓ → follow what it says. 3. All ✓ but ads → YouTube changed something: on the PC run <code>sudo cleartube-filter update</code> and send Claude the <code>doctor</code> output.</td></tr>
 <tr><td><b>This page won't load</b></td><td>Is the VPN on? If yes, the server may be down → turn the VPN <b>off</b> (YouTube works normally, with ads) and check later.</td></tr>
 <tr><td><b>Every site</b> is broken, not just YouTube</td><td>Not ClearTube (it only touches YouTube). Turn the VPN off; it's the VPN/AdGuard — see the VPN guide.</td></tr>
 <tr><td>Lost phone / think the server was hacked</td><td>On the PC: <code>sudo cleartube-filter new-cert</code>, and remove the old certificate profile on every device.</td></tr>
@@ -88,7 +88,22 @@ def skipped_html(g):
             % ("This device" if len(devs) == 1 else "%d devices" % len(devs), html.escape(", ".join(devs))))
 
 
-def page():
+def this_device_html(ip, g, h):
+    ip = ip or "?"
+    if ip in (g.get("skipped_devices") or []):
+        return ('<div class=badge style="background:#c53030"><b>✗ This device (%s): YouTube goes DIRECT</b><br>'
+                'It rejected the certificate, so ads will show here. Install + trust the certificate below, then tap Resume.</div>'
+                % html.escape(ip))
+    last = (h.get("ok_by_ip") or {}).get(ip)
+    if last:
+        return ('<div class=badge style="background:#22543d"><b>✓ This device (%s) is filtered</b><br>'
+                'Last ad-free YouTube load: %s.</div>' % (html.escape(ip), ago(last)))
+    return ('<div class=badge style="background:#2d3748"><b>? This device (%s)</b><br>Hasn\'t loaded YouTube through the filter yet. '
+            'Open m.youtube.com, then come back. If it never turns ✓: is the certificate trusted? On LTE, is the VPN on?</div>'
+            % html.escape(ip))
+
+
+def page(client_ip=None):
     g = load("guard.json", {})
     h = load("health.json", {})
     mode = g.get("mode", "stopped") if time.time() - g.get("checked", 0) < 180 else "stopped"
@@ -103,6 +118,7 @@ def page():
 <meta http-equiv=refresh content=20><title>ClearTube</title><style>%s</style>
 <h2 style="margin:4px 0">ClearTube</h2>
 <div class=badge style="background:%s"><b>%s</b><br>%s<br><small>%s</small></div>
+%s
 <div class=row>%s</div>
 <div class=stats>
 <div><span>Ad lists removed (since start)</span>%d</div>
@@ -115,7 +131,7 @@ def page():
 <h3>Certificate</h3>
 <a class=btn href=/cleartube-ca.cer>Download certificate (public part only)</a>
 <p class=dim>Only needed for a new or reset device. Page refreshes every 20 s.</p>""" % (
-        CSS, color, title, text, reason, btn,
+        CSS, color, title, text, reason, this_device_html(client_ip, g, h), btn,
         h.get("stripped_total", 0), h.get("ok_2min", 0), h.get("fail_2min", 0),
         ago(h.get("last_ok")), ago(h.get("last_fail")), err, skipped_html(g), GUIDE)
 
@@ -153,7 +169,7 @@ class Handler(BaseHTTPRequestHandler):
         if self.path == "/status.json":
             return self._send(200, json.dumps({"guard": load("guard.json", {}), "health": load("health.json", {})}),
                               "application/json")
-        return self._send(200, page())
+        return self._send(200, page(self.client_address[0]))
 
     def do_POST(self):
         if not self._host_ok():

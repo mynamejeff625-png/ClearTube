@@ -81,11 +81,24 @@ def firewall(action):
     return subprocess.run([FIREWALL, action], capture_output=True, timeout=30).returncode == 0
 
 
+SKIP_SECS = 1800        # a device without the certificate goes direct for 30 min, then is re-checked
+TRUST_PROOF_SECS = 7 * 86400
+
+
 def skipped_devices(now, state, health):
-    """Devices that rejected the certificate recently (and not cleared by Resume)."""
+    """Devices that rejected the certificate recently (and not cleared by Resume).
+
+    A device that has loaded YouTube THROUGH the filter in the last 7 days
+    obviously has the certificate — if something on it still rejects it,
+    that's an app with its own security pinning (e.g. the real YouTube app),
+    not a missing certificate. Those are never skipped, so the browser /
+    web app on that device keeps getting ad-free YouTube.
+    """
     cleared = state.get("skip_cleared_at", 0)
+    trusted = health.get("ok_by_ip", {})
     return sorted(ip for ip, t in health.get("untrusted_clients", {}).items()
-                  if t > cleared and now - t < 86400)
+                  if t > cleared and now - t < SKIP_SECS
+                  and (ip not in trusted or now - trusted[ip] > TRUST_PROOF_SECS))
 
 
 def decide(now, state, control, health, running):
@@ -146,10 +159,10 @@ def main():
     skipped = skipped_devices(now, state, health)
     known = set(state.get("skip_logged", []))
     try:
-        if not skipped:
-            subprocess.run(["ipset", "flush", SKIP_SET], capture_output=True, timeout=10)
+        subprocess.run(["ipset", "flush", SKIP_SET], capture_output=True, timeout=10)   # rebuild from scratch every run
         for ip in skipped:
-            subprocess.run(["ipset", "-exist", "add", SKIP_SET, ip], capture_output=True, timeout=10)
+            subprocess.run(["ipset", "-exist", "add", SKIP_SET, ip, "timeout", str(SKIP_SECS)],
+                           capture_output=True, timeout=10)
             if ip not in known:
                 log("device %s doesn't trust the ClearTube certificate — sending its YouTube direct "
                     "(install the certificate on it, then press Resume)" % ip)

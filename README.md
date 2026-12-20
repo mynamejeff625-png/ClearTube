@@ -90,7 +90,9 @@ filter fails ──► guard sees YouTube failing (checks every 30 s)
              ──► YouTube sent DIRECT for 10 min (ads back, nothing broken)
              ──► tries again; 3 failures in an hour → stays direct until you tap Resume
 
-device without the certificate ──► only THAT device goes direct, others keep filtering
+device without the certificate ──► only THAT device goes direct (30 min, re-checked), others keep filtering
+   (a device that has loaded YouTube through the filter is never skipped just because
+    another app on it — like the real YouTube app — rejects the certificate)
 filter process stops/crashes   ──► its firewall rules are removed instantly → direct
 ```
 
@@ -98,7 +100,8 @@ filter process stops/crashes   ──► its firewall rules are removed instantl
 |---|---|
 | YouTube won't load / 502 | Control page → **Bypass** (the guard usually does it within 30 s) |
 | "Not secure" warning | Trust the certificate (Settings → General → About → Certificate Trust Settings), then **Resume** |
-| Ads back | Control page badge 🟡/🔴 → **Resume**. 🟢 but ads → `sudo cleartube-filter update` |
+| Ads back | Control page: badge 🟡/🔴 → **Resume**; "This device" not ✓ → do what it says; all ✓ → `sudo cleartube-filter update` + send `doctor` output |
+| Ads only on LTE | AdGuard must give no IPv6 answers (installer sets it; `doctor` checks) — the VPN only carries IPv4 |
 | Control page won't load | VPN on? Server down? → turn the VPN off (YouTube works normally) |
 | Every site broken | Not ClearTube → VPN/AdGuard problem → VPN off |
 | Lost phone / suspected hack | `sudo cleartube-filter new-cert`, remove the old profile everywhere |

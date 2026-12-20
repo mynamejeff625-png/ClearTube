@@ -130,17 +130,32 @@ systemctl daemon-reload
 systemctl enable --now cleartube-ipset.service >/dev/null 2>&1
 ok "address list '$IPSET' ready"
 
-if [ "$CUR_IPSET_FILE" != "$ETC/ipset.conf" ]; then
+# AdGuard changes (made together, rolled back automatically if AdGuard won't start):
+#  • ipset_file    → AdGuard tells ClearTube which addresses are YouTube's
+#  • aaaa_disabled → no IPv6 answers. The VPN only carries IPv4, so on LTE the
+#                    phone would otherwise reach YouTube over IPv6 AROUND the VPN
+#                    (no filter, no AdGuard) → ads come back.
+NEED_IPSET=0; NEED_AAAA=0
+[ "$CUR_IPSET_FILE" != "$ETC/ipset.conf" ] && NEED_IPSET=1
+if grep -qE '^\s*aaaa_disabled:' "$AGH_YAML"; then
+  grep -qE '^\s*aaaa_disabled:\s*true' "$AGH_YAML" || NEED_AAAA=1
+else
+  warn "this AdGuard version has no 'aaaa_disabled' setting — turn on 'Disable resolving of IPv6 addresses' in AdGuard → Settings → DNS settings"
+fi
+if [ $NEED_IPSET = 1 ] || [ $NEED_AAAA = 1 ]; then
   cp -a "$AGH_YAML" "$AGH_YAML.cleartube-backup"
   systemctl stop AdGuardHome
-  sed -i -E "s|^(\s*)ipset_file:.*$|\1ipset_file: $ETC/ipset.conf|" "$AGH_YAML"
+  [ $NEED_IPSET = 1 ] && sed -i -E "s|^(\s*)ipset_file:.*$|\1ipset_file: $ETC/ipset.conf|" "$AGH_YAML"
+  [ $NEED_AAAA = 1 ] && sed -i -E "s|^(\s*)aaaa_disabled:.*$|\1aaaa_disabled: true|" "$AGH_YAML"
   if ! systemctl start AdGuardHome || ! sleep 3 || ! systemctl is-active -q AdGuardHome; then
     cp -a "$AGH_YAML.cleartube-backup" "$AGH_YAML"; systemctl start AdGuardHome || true
     die "AdGuard didn't like the change, so it was put back exactly as before."
   fi
-  ok "AdGuard updated (backup: $AGH_YAML.cleartube-backup)"
+  [ $NEED_IPSET = 1 ] && ok "AdGuard now shares YouTube's addresses with ClearTube"
+  [ $NEED_AAAA = 1 ] && ok "AdGuard: IPv6 answers off (YouTube can't sneak around the VPN on LTE)"
+  ok "backup of AdGuard's old settings: $AGH_YAML.cleartube-backup"
 else
-  ok "AdGuard already set up"
+  ok "AdGuard already set up (YouTube addresses shared, IPv6 answers off)"
 fi
 
 # ── 7. services (sandboxed) ─────────────────────────────────────

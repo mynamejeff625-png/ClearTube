@@ -86,6 +86,7 @@ class Health:
         self.last_error, self.last_ok, self.last_fail = "", 0.0, 0.0
         self.stripped_total = 0
         self.untrusted = {}     # device IP → when it rejected the certificate
+        self.ok_by_ip = {}      # device IP → last time YouTube worked THROUGH the filter (= it trusts the certificate)
         self.last_write = 0.0
 
     def untrusting(self, ip, now=None):
@@ -94,11 +95,16 @@ class Health:
         self.untrusted[ip] = now
         self.write(now, force=True)
 
-    def record(self, ok, error="", stripped=0, now=None):
+    def record(self, ok, error="", stripped=0, now=None, ip=None):
         now = now or time.time()
         if ok:
             self.ok.append(now)
             self.last_ok = now
+            if ip:
+                first = ip not in self.ok_by_ip
+                self.ok_by_ip[ip] = now
+                if first:
+                    self.write(now, force=True)
         else:
             self.fail.append(now)
             self.last_fail = now
@@ -116,6 +122,7 @@ class Health:
             "last_ok": self.last_ok, "last_fail": self.last_fail, "last_error": self.last_error,
             "stripped_total": self.stripped_total,
             "untrusted_clients": {ip: t for ip, t in self.untrusted.items() if now - t < 86400},
+            "ok_by_ip": {ip: t for ip, t in self.ok_by_ip.items() if now - t < 7 * 86400},
         }
 
     def write(self, now, force=False):
@@ -202,7 +209,8 @@ class StripYouTubeAds:
                     logging.warning("stripped %d ad entr%s from %s%s (total %d)" % (
                         stripped, "y" if stripped == 1 else "ies", host,
                         flow.request.path.split("?")[0], self.total))
-        self.health.record(True, stripped=stripped)
+        ip = flow.client_conn.peername[0] if flow.client_conn and flow.client_conn.peername else None
+        self.health.record(True, stripped=stripped, ip=ip)
 
 
 addons = [StripYouTubeAds()]
